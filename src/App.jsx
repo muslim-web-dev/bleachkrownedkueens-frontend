@@ -17,7 +17,9 @@ import {
   SkipForward,
   MessageCircle,
   Heart,
-  AlertTriangle
+  AlertTriangle,
+  LogOut,
+  User
 } from 'lucide-react'
 import { io } from 'socket.io-client'
 import rangiku1 from './assets/rangiku1.png'
@@ -34,10 +36,10 @@ const ICE_SERVERS = {
 
 // Socket.IO connection
 // const BACKEND_URL ="https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/"
-const BACKEND_URL = window.location.hostname === 'localhost' ? 'http://localhost:5000' : ''
+const BACKEND_URL = window.location.hostname === 'localhost' ? 'http://localhost:5001' : ''
 let socket = null
 
-function App() {
+function App({ user, onLogout }) {
   // State management
   const [localStream, setLocalStream] = useState(null)
   const [remoteStream, setRemoteStream] = useState(null)
@@ -75,6 +77,12 @@ function App() {
   const localVideoRef = useRef(null)
   const remoteVideoRef = useRef(null)
   const chatContainerRef = useRef(null)
+  
+  // Refs for WebRTC state (to access in callbacks)
+  const peerConnectionRef = useRef(null)
+  const currentRoomRef = useRef(null)
+  const localStreamRef = useRef(null)
+  const iceCandidatesQueue = useRef([])
 
   // Floating particles effect
   const [particles, setParticles] = useState([])
@@ -118,8 +126,20 @@ function App() {
     }
   }, [chatMessages])
 
+  // Handle remote stream changes
+  useEffect(() => {
+    if (remoteStream && remoteVideoRef.current) {
+      console.log('Setting remote video srcObject in useEffect')
+      remoteVideoRef.current.srcObject = remoteStream
+      remoteVideoRef.current.play().catch(e => console.log('Video play error:', e))
+    }
+  }, [remoteStream])
+
   // Initialize Socket.IO connection
   const initializeSocket = () => {
+    // Get token from localStorage
+    const token = localStorage.getItem('token')
+    
     socket = io(BACKEND_URL, {
       transports: ['polling', 'websocket'],
       upgrade: true,
@@ -128,19 +148,24 @@ function App() {
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionAttempts: 5,
-      maxReconnectionAttempts: 5
+      maxReconnectionAttempts: 5,
+      auth: {
+        token: token // Send token with connection
+      }
     })
 
     socket.on('connect', () => {
       console.log('Connected to signaling server')
       setSocketConnected(true)
       
-      // Generate user ID and join platform
-      const newUserId = 'user_' + Math.random().toString(36).substr(2, 9)
-      setUserId(newUserId)
+      // Use logged-in user info or generate guest info
+      const userId = user?.id || 'user_' + Math.random().toString(36).substring(2, 11)
+      const username = user?.username || 'Guest'
+      setUserId(userId)
       
       socket.emit('join_platform', {
-        user_id: newUserId,
+        user_id: userId,
+        username: username,
         interests: []
       })
     })
@@ -167,60 +192,125 @@ function App() {
 
     socket.on('match_found', async (data) => {
       console.log('Match found:', data)
+      console.log('I am initiator:', data.initiator)
       setIsSearching(false)
       setCurrentRoom(data.room_id)
+      currentRoomRef.current = data.room_id // Update ref
       setPartnerId(data.partner.user_id)
       setCurrentPartner({
-        name: data.partner.user_id,
+        name: data.partner.username || data.partner.user_id,
         interests: data.partner.interests || [],
+        authenticated: data.partner.authenticated || false,
         connectedAt: new Date()
       })
       setConnectionStatus('connecting')
       
-      // Initialize WebRTC connection
-      await initializeWebRTC(data.room_id, true) // true = initiator
+      // For non-initiator, ensure media is initialized before WebRTC
+      if (!data.initiator && !localStream) {
+        console.log('Non-initiator: Initializing media first')
+        await initializeMedia()
+      }
+      
+      // Initialize WebRTC connection with correct role
+      await initializeWebRTC(data.room_id, data.initiator) // Use initiator flag from backend
     })
 
     socket.on('webrtc_offer', async (data) => {
       console.log('Received WebRTC offer')
-      if (peerConnection) {
-        await peerConnection.setRemoteDescription(data.offer)
-        const answer = await peerConnection.createAnswer()
-        await peerConnection.setLocalDescription(answer)
+      console.log('Offer SDP:', data.offer.sdp.substring(0, 200)) // Log first 200 chars
+      
+      // Wait for peerConnection to be ready
+      setTimeout(async () => {
+        const pc = peerConnectionRef.current
+        const roomId = currentRoomRef.current
         
-        socket.emit('webrtc_answer', {
-          room_id: currentRoom,
-          answer: answer
-        })
-      }
+        if (pc && roomId) {
+          try {
+            console.log('Setting remote description (offer)')
+            await pc.setRemoteDescription(data.offer)
+            console.log('Creating answer')
+            const answer = await pc.createAnswer()
+            console.log('Answer SDP:', answer.sdp.substring(0, 200))
+            await pc.setLocalDescription(answer)
+            
+            socket.emit('webrtc_answer', {
+              room_id: roomId,
+              answer: answer
+            })
+            
+            // Process any queued ICE candidates
+            if (iceCandidatesQueue.current.length > 0) {
+              console.log(`Processing ${iceCandidatesQueue.current.length} queued ICE candidates`)
+              for (const candidate of iceCandidatesQueue.current) {
+                try {
+                  await pc.addIceCandidate(candidate)
+                } catch (err) {
+                  console.error('Error adding queued ICE candidate:', err)
+                }
+              }
+              iceCandidatesQueue.current = []
+            }
+          } catch (error) {
+            console.error('Error handling WebRTC offer:', error)
+          }
+        }
+      }, 100) // Small delay to ensure state is set
     })
 
     socket.on('webrtc_answer', async (data) => {
       console.log('Received WebRTC answer')
-      if (peerConnection) {
-        await peerConnection.setRemoteDescription(data.answer)
+      const pc = peerConnectionRef.current
+      if (pc) {
+        try {
+          await pc.setRemoteDescription(data.answer)
+          
+          // Process any queued ICE candidates
+          if (iceCandidatesQueue.current.length > 0) {
+            console.log(`Processing ${iceCandidatesQueue.current.length} queued ICE candidates`)
+            for (const candidate of iceCandidatesQueue.current) {
+              try {
+                await pc.addIceCandidate(candidate)
+              } catch (err) {
+                console.error('Error adding queued ICE candidate:', err)
+              }
+            }
+            iceCandidatesQueue.current = []
+          }
+        } catch (error) {
+          console.error('Error handling WebRTC answer:', error)
+        }
       }
     })
 
     socket.on('webrtc_ice_candidate', async (data) => {
       console.log('Received ICE candidate')
-      if (peerConnection && data.candidate) {
-        await peerConnection.addIceCandidate(data.candidate)
+      const pc = peerConnectionRef.current
+      
+      if (data.candidate) {
+        if (pc && pc.remoteDescription) {
+          // Remote description is set, add candidate immediately
+          try {
+            await pc.addIceCandidate(data.candidate)
+            console.log('Added ICE candidate')
+          } catch (error) {
+            console.error('Error adding ICE candidate:', error)
+          }
+        } else {
+          // Queue the candidate for later
+          console.log('Queueing ICE candidate (remote description not set yet)')
+          iceCandidatesQueue.current.push(data.candidate)
+        }
       }
     })
 
     socket.on('receive_message', (data) => {
-      setChatMessages(prev => [...prev, {
-        ...data,
-        sender: 'stranger'
-      }])
+      // Data already contains username and sender='partner' from backend
+      setChatMessages(prev => [...prev, data])
     })
 
     socket.on('message_sent', (data) => {
-      setChatMessages(prev => [...prev, {
-        ...data,
-        sender: 'you'
-      }])
+      // Data already contains username and sender='you' from backend
+      setChatMessages(prev => [...prev, data])
     })
 
     socket.on('partner_disconnected', () => {
@@ -249,31 +339,55 @@ function App() {
   // Initialize WebRTC connection
   const initializeWebRTC = async (roomId, isInitiator) => {
     try {
-      // Get local media stream
-      if (!localStream) {
-        await initializeMedia()
+      // Get the current local stream from ref or state
+      let stream = localStreamRef.current || localStream
+      
+      // If no stream exists, we need to get one
+      if (!stream) {
+        console.log('No local stream found, initializing media...')
+        stream = await initializeMedia()
+      }
+      
+      // Double-check we have a stream
+      if (!stream || stream.getTracks().length === 0) {
+        console.error('Failed to get media stream!')
+        throw new Error('No media stream available')
       }
 
+      console.log('Creating peer connection with stream:', stream.getTracks())
+      
       // Create peer connection
       const pc = new RTCPeerConnection(ICE_SERVERS)
       setPeerConnection(pc)
+      peerConnectionRef.current = pc // Update ref
 
-      // Add local stream to peer connection
-      if (localStream) {
-        localStream.getTracks().forEach(track => {
-          pc.addTrack(track, localStream)
-        })
-      }
+      // Add all tracks from the stream to peer connection
+      stream.getTracks().forEach(track => {
+        console.log('Adding track to peer connection:', track.kind, track.enabled)
+        pc.addTrack(track, stream)
+      })
 
       // Handle remote stream
       pc.ontrack = (event) => {
-        console.log('Received remote stream')
-        setRemoteStream(event.streams[0])
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = event.streams[0]
+        console.log('Received remote track:', event.track.kind)
+        console.log('Remote streams:', event.streams)
+        
+        if (event.streams && event.streams[0]) {
+          console.log('Setting remote stream with tracks:', event.streams[0].getTracks())
+          setRemoteStream(event.streams[0])
+          
+          // Ensure video element gets the stream
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = event.streams[0]
+            // Force play in case autoplay is blocked
+            remoteVideoRef.current.play().catch(e => console.log('Autoplay prevented:', e))
+          }
+          
+          setIsConnected(true)
+          setConnectionStatus('connected')
+        } else {
+          console.error('No streams in track event!')
         }
-        setIsConnected(true)
-        setConnectionStatus('connected')
       }
 
       // Handle ICE candidates
@@ -320,11 +434,13 @@ function App() {
     setIsConnected(false)
     setCurrentPartner(null)
     setCurrentRoom(null)
+    currentRoomRef.current = null // Clear ref
     setPartnerId('')
     setChatMessages([])
     setConnectionStatus('disconnected')
     setIsSearching(false)
     setMatchingWithInterests(false)
+    iceCandidatesQueue.current = [] // Clear ICE candidates queue
     
     if (remoteStream) {
       remoteStream.getTracks().forEach(track => track.stop())
@@ -334,6 +450,7 @@ function App() {
     if (peerConnection) {
       peerConnection.close()
       setPeerConnection(null)
+      peerConnectionRef.current = null // Clear ref
     }
   }
 
@@ -440,15 +557,19 @@ function App() {
           { deviceId: { exact: selectedAudioDevice } } : true
       }
       
+      console.log('Getting user media with constraints:', constraints)
       const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      console.log('Got media stream:', stream.getTracks())
+      
       setLocalStream(stream)
+      localStreamRef.current = stream // Also set the ref
       
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream
       }
       
       setConnectionStatus('ready')
-      return stream
+      return stream // Make sure we return the stream
     } catch (error) {
       console.error('Error accessing media devices:', error)
       setConnectionStatus('error')
@@ -463,7 +584,11 @@ function App() {
       return
     }
 
-    await initializeMedia()
+    // Initialize media for preview if not already done
+    if (!localStream) {
+      await initializeMedia()
+    }
+    
     setMatchingWithInterests(false)
     socket.emit('find_match', { interests: [] })
   }
@@ -476,7 +601,11 @@ function App() {
       return
     }
 
-    await initializeMedia()
+    // Initialize media for preview if not already done
+    if (!localStream) {
+      await initializeMedia()
+    }
+    
     setMatchingWithInterests(true)
     const interestList = interests.split(',').map(i => i.trim()).filter(i => i)
     socket.emit('find_match', { interests: interestList })
@@ -504,7 +633,8 @@ function App() {
     
     socket.emit('send_message', {
       room_id: currentRoom,
-      message: messageInput
+      message: messageInput,
+      username: user?.username || 'Anonymous'  // Send username with message
     })
     
     setMessageInput('')
@@ -591,6 +721,27 @@ function App() {
       </div>
 
       <div className="container mx-auto px-4 py-8 relative z-10">
+        {/* User Info Bar */}
+        <div className="flex justify-between items-center mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center">
+              <User className="w-6 h-6 text-primary" />
+            </div>
+            <div>
+              <p className="text-white font-semibold">{user?.username || 'Guest'}</p>
+              <p className="text-gray-400 text-sm">{user?.email || 'Not logged in'}</p>
+            </div>
+          </div>
+          <Button
+            onClick={onLogout}
+            variant="outline"
+            className="border-red-500 text-red-500 hover:bg-red-500 hover:text-white"
+          >
+            <LogOut className="w-4 h-4 mr-2" />
+            Logout
+          </Button>
+        </div>
+
         {/* Header */}
         <div className="text-center mb-8">
           <h1 className="text-6xl font-bold mb-4 kk-title-gradient">
@@ -793,7 +944,7 @@ function App() {
                       }`}
                     >
                       <div className="text-xs opacity-75 mb-1">
-                        {msg.sender === 'you' ? 'You:' : 'Stranger:'}
+                        {msg.username || 'Anonymous'}:
                       </div>
                       <p className="text-sm">{msg.message}</p>
                     </div>
