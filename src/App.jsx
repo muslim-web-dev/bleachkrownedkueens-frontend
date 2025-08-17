@@ -36,7 +36,7 @@ const ICE_SERVERS = {
 
 // Socket.IO connection
 // const BACKEND_URL ="https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/"
-const BACKEND_URL = window.location.hostname === 'localhost' ? 'http://localhost:5001' : ''
+const BACKEND_URL = window.location.hostname === 'localhost' ? 'http://localhost:5002' : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/'
 let socket = null
 
 function App({ user, onLogout }) {
@@ -158,7 +158,7 @@ function App({ user, onLogout }) {
       console.log('Connected to signaling server')
       setSocketConnected(true)
       
-      // Use logged-in user info or generate guest info
+      // Use logged-in user info or guest info
       const userId = user?.id || 'user_' + Math.random().toString(36).substring(2, 11)
       const username = user?.username || 'Guest'
       setUserId(userId)
@@ -728,8 +728,17 @@ function App({ user, onLogout }) {
               <User className="w-6 h-6 text-primary" />
             </div>
             <div>
-              <p className="text-white font-semibold">{user?.username || 'Guest'}</p>
-              <p className="text-gray-400 text-sm">{user?.email || 'Not logged in'}</p>
+              <div className="flex items-center gap-2">
+                <p className="text-white font-semibold">
+                  {user?.isGuest ? user.username : (user?.username || 'Guest')}
+                </p>
+                {user?.isGuest && (
+                  <Badge variant="secondary" className="text-xs">Guest</Badge>
+                )}
+              </div>
+              <p className="text-gray-400 text-sm">
+                {user?.isGuest ? 'Guest Mode' : (user?.email || 'Not logged in')}
+              </p>
             </div>
           </div>
           <Button

@@ -49,7 +49,7 @@ function ForgotPassword() {
 
     try {
       const apiUrl = window.location.hostname === 'localhost' 
-        ? 'http://localhost:5001/api/auth/forgot-password'
+        ? 'http://localhost:5002/api/auth/forgot-password'
         : '/api/auth/forgot-password'
 
       const response = await fetch(apiUrl, {
@@ -112,7 +112,7 @@ function ForgotPassword() {
 
     try {
       const apiUrl = window.location.hostname === 'localhost' 
-        ? 'http://localhost:5001/api/auth/verify-otp'
+        ? 'http://localhost:5002/api/auth/verify-otp'
         : '/api/auth/verify-otp'
 
       const response = await fetch(apiUrl, {

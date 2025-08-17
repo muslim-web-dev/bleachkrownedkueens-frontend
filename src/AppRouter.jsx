@@ -11,12 +11,13 @@ function AppRouter() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Check if user is already logged in
+    // Check if user is already logged in (including guest users)
     const storedUser = localStorage.getItem('user')
     const token = localStorage.getItem('token')
+    const isGuest = localStorage.getItem('isGuest')
     
-    if (storedUser && token) {
-      // Verify token with backend (optional)
+    if (storedUser && (token || isGuest)) {
+      // Set user (either authenticated or guest)
       setUser(JSON.parse(storedUser))
     }
     setLoading(false)
@@ -26,9 +27,14 @@ function AppRouter() {
     setUser(userData)
   }
 
+  const handleGuestLogin = (guestData) => {
+    setUser(guestData)
+  }
+
   const handleLogout = () => {
     localStorage.removeItem('user')
     localStorage.removeItem('token')
+    localStorage.removeItem('isGuest')
     setUser(null)
   }
 
@@ -49,13 +55,13 @@ function AppRouter() {
         <Route 
           path="/login" 
           element={
-            user ? <Navigate to="/" replace /> : <Login onLogin={handleLogin} />
+            user ? <Navigate to="/" replace /> : <Login onLogin={handleLogin} onGuestLogin={handleGuestLogin} />
           } 
         />
         <Route 
           path="/register" 
           element={
-            user ? <Navigate to="/" replace /> : <Register onLogin={handleLogin} />
+            user ? <Navigate to="/" replace /> : <Register onLogin={handleLogin} onGuestLogin={handleGuestLogin} />
           } 
         />
         <Route 

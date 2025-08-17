@@ -84,7 +84,7 @@ function ResetPassword() {
     try {
       // API endpoint URL
       const apiUrl = window.location.hostname === 'localhost' 
-        ? 'http://localhost:5001/api/auth/reset-password'
+        ? 'http://localhost:5002/api/auth/reset-password'
         : '/api/auth/reset-password'
 
       const response = await fetch(apiUrl, {

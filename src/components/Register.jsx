@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { User, Lock, Mail, AlertCircle, UserPlus, Eye, EyeOff } from 'lucide-react'
+import { User, Lock, Mail, AlertCircle, UserPlus, Eye, EyeOff, Users } from 'lucide-react'
 import kkLogoSpin from '../assets/kk-logo-spin.gif'
 import rangiku2 from '../assets/rangiku2.png'
 
-function Register({ onLogin }) {
+function Register({ onLogin, onGuestLogin }) {
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -69,6 +69,22 @@ function Register({ onLogin }) {
     return true
   }
 
+  const handleGuestLogin = () => {
+    // Create a guest user object
+    const guestUser = {
+      id: `guest_${Date.now()}`,
+      username: `Guest_${Math.floor(Math.random() * 10000)}`,
+      isGuest: true
+    }
+    
+    // Store guest info
+    localStorage.setItem('user', JSON.stringify(guestUser))
+    localStorage.setItem('isGuest', 'true')
+    
+    onGuestLogin(guestUser)
+    navigate('/')
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     
@@ -81,7 +97,7 @@ function Register({ onLogin }) {
     try {
       // API endpoint URL
       const apiUrl = window.location.hostname === 'localhost' 
-        ? 'http://localhost:5001/api/auth/register'
+        ? 'http://localhost:5002/api/auth/register'
         : '/api/auth/register'
 
       const response = await fetch(apiUrl, {
@@ -289,6 +305,25 @@ function Register({ onLogin }) {
                 )}
               </button>
             </form>
+
+            <div className="mt-4">
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-gray-700"></div>
+                </div>
+                <div className="relative flex justify-center text-sm">
+                  <span className="px-2 bg-gray-900/80 text-gray-400">or</span>
+                </div>
+              </div>
+
+              <button
+                onClick={handleGuestLogin}
+                className="mt-4 w-full py-3 px-4 bg-gray-800/50 hover:bg-gray-700/50 border border-gray-600 hover:border-gray-500 text-white font-semibold rounded-lg shadow-lg transform transition-all hover:scale-[1.02] flex items-center justify-center gap-2"
+              >
+                <Users className="h-5 w-5" />
+                Continue as Guest
+              </button>
+            </div>
 
             <div className="mt-6 pt-6 border-t border-gray-700">
               <p className="text-center text-gray-400 text-sm">
