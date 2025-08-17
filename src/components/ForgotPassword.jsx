@@ -50,7 +50,7 @@ function ForgotPassword() {
     try {
       const apiUrl = window.location.hostname === 'localhost' 
         ? 'http://localhost:5002/api/auth/forgot-password'
-        : '/api/auth/forgot-password'
+        : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/api/auth/forgot-password'
 
       const response = await fetch(apiUrl, {
         method: 'POST',
@@ -113,7 +113,7 @@ function ForgotPassword() {
     try {
       const apiUrl = window.location.hostname === 'localhost' 
         ? 'http://localhost:5002/api/auth/verify-otp'
-        : '/api/auth/verify-otp'
+        : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/api/auth/verify-otp'
 
       const response = await fetch(apiUrl, {
         method: 'POST',

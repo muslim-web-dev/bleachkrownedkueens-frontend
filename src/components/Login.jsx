@@ -44,7 +44,7 @@ function Login({ onLogin, onGuestLogin }) {
       // API endpoint URL
       const apiUrl = window.location.hostname === 'localhost' 
         ? 'http://localhost:5002/api/auth/login'
-        : '/api/auth/login'
+        : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/api/auth/login'
 
       const response = await fetch(apiUrl, {
         method: 'POST',

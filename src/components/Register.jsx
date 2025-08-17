@@ -98,7 +98,7 @@ function Register({ onLogin, onGuestLogin }) {
       // API endpoint URL
       const apiUrl = window.location.hostname === 'localhost' 
         ? 'http://localhost:5002/api/auth/register'
-        : '/api/auth/register'
+        : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/api/auth/register'
 
       const response = await fetch(apiUrl, {
         method: 'POST',

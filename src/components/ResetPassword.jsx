@@ -85,7 +85,7 @@ function ResetPassword() {
       // API endpoint URL
       const apiUrl = window.location.hostname === 'localhost' 
         ? 'http://localhost:5002/api/auth/reset-password'
-        : '/api/auth/reset-password'
+        : 'https://bleachkrownedkueens-backend-d2d0dd60a04a.herokuapp.com/api/auth/reset-password'
 
       const response = await fetch(apiUrl, {
         method: 'POST',
